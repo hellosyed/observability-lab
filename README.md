@@ -9,7 +9,7 @@ make fix     # repairs it
 make down    # deletes everything the lab stored
 ```
 
-You need Docker with Compose v2.23 or later, make and curl. `make test` needs Python 3.9 or later too.
+You need Docker with Compose 2.26 or later, make and curl. `make test` needs Python 3.9 or later too.
 
 ![The Shop dashboard while the alert fires: slow checkouts, latency by service, and a list of bad traces](docs/images/shop.jpg)
 
@@ -73,7 +73,7 @@ The lab used **640 MB** after ten minutes, and up to 850 MB in a longer session 
 | Loki | 62 MB | 256 MB |
 | Shop, stock, payments and load | 40 MB | 4 x 64 MB |
 
-All limits together are 1.7 GB, so it can't use more than that. `make memory` shows the numbers on your machine. The images need about 2.5 GB of disk, most of it for Grafana.
+All limits together are 1.7 GB, so it can't use more than that. `make memory` shows the numbers on your machine. The images need about 2.5 GB of disk, most of it for Grafana, and stay after `make down`.
 
 ## What the test checks
 
