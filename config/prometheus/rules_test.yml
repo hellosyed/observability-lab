@@ -1,0 +1,61 @@
+rule_files: [rules.yml]
+evaluation_interval: 5s
+
+tests:
+  - name: Fast checkouts are fine
+    interval: 5s
+    input_series:
+      - series: 'http_server_request_duration_seconds_bucket{job="shop", http_route="/checkout", http_response_status_code="200", le="0.5"}'
+        values: 0+25x60
+      - series: 'http_server_request_duration_seconds_count{job="shop", http_route="/checkout", http_response_status_code="200"}'
+        values: 0+25x60
+    promql_expr_test:
+      - expr: shop:checkout_bad:ratio_rate1m
+        eval_time: 3m
+        exp_samples: [{ labels: "shop:checkout_bad:ratio_rate1m", value: 0 }]
+    alert_rule_test:
+      - { alertname: CheckoutUnhealthy, eval_time: 3m, exp_alerts: [] }
+
+  - name: One in five is slow
+    interval: 5s
+    input_series:
+      - series: 'http_server_request_duration_seconds_bucket{job="shop", http_route="/checkout", http_response_status_code="200", le="0.5"}'
+        values: 0+20x60
+      - series: 'http_server_request_duration_seconds_count{job="shop", http_route="/checkout", http_response_status_code="200"}'
+        values: 0+25x60
+    alert_rule_test:
+      - alertname: CheckoutUnhealthy
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations: &annotations
+              summary: 20% of checkouts fail or take longer than 500 ms
+              description: Open the Shop dashboard, find a bad checkout in the latency panel, and follow its trace.
+
+  - name: One in five fails fast
+    interval: 5s
+    input_series:
+      - series: 'http_server_request_duration_seconds_bucket{job="shop", http_route="/checkout", http_response_status_code="200", le="0.5"}'
+        values: 0+20x60
+      - series: 'http_server_request_duration_seconds_count{job="shop", http_route="/checkout", http_response_status_code="200"}'
+        values: 0+20x60
+      - series: 'http_server_request_duration_seconds_bucket{job="shop", http_route="/checkout", http_response_status_code="502", le="0.5"}'
+        values: 0+5x60
+      - series: 'http_server_request_duration_seconds_count{job="shop", http_route="/checkout", http_response_status_code="502"}'
+        values: 0+5x60
+    alert_rule_test:
+      - alertname: CheckoutUnhealthy
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations: *annotations
+
+  - name: Everything fails
+    interval: 5s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="shop", http_route="/checkout", http_response_status_code="502"}'
+        values: 0+25x60
+    promql_expr_test:
+      - expr: shop:checkout_bad:ratio_rate1m
+        eval_time: 3m
+        exp_samples: [{ labels: "shop:checkout_bad:ratio_rate1m", value: 1 }]

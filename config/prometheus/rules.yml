@@ -1,0 +1,19 @@
+groups:
+  - name: shop
+    rules:
+      # The share of checkouts that failed or took longer than 500 ms
+      - record: shop:checkout_bad:ratio_rate1m
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="shop", http_route="/checkout", http_response_status_code!~"5..", le="0.5"}[1m]))
+            or vector(0)
+          ) / sum(rate(http_server_request_duration_seconds_count{job="shop", http_route="/checkout"}[1m]))
+
+      - alert: CheckoutUnhealthy
+        expr: shop:checkout_bad:ratio_rate1m > 0.05
+        for: 15s
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of checkouts fail or take longer than 500 ms"
+          description: Open the Shop dashboard, find a bad checkout in the latency panel, and follow its trace.
