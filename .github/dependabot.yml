@@ -1,0 +1,20 @@
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /app
+    schedule: {interval: monthly}
+    groups:
+      go:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directories: [/app, /config]
+    schedule: {interval: monthly}
+    groups:
+      images:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: monthly}
+    groups:
+      actions:
+        patterns: ["*"]

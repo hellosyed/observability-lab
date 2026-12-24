@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  hygiene:
+    name: Secrets, workflows, YAML and Python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - name: gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner
+      - name: actionlint
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+      - name: yamllint
+        run: pipx run yamllint==1.38.0 --strict .
+      - name: ruff
+        run: |
+          pipx run ruff==0.17.8 check --line-length 130 test
+          pipx run ruff==0.17.8 format --line-length 130 --check test
+
+  app:
+    name: Demo app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run: {working-directory: app}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: app/go.mod, cache-dependency-path: app/go.sum}
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        with: {version: v2.16.0, install-only: true}
+      - run: golangci-lint run ./...
+      - run: go mod tidy -diff
+      - run: go test -race ./...
+
+  configs:
+    name: Configs and alert
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: make lint
+
+  lab:
+    name: The whole lab
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: make up
+      - run: make test
+      - name: Memory use
+        run: make memory
+      - name: What went wrong
+        if: failure()
+        run: |
+          docker compose ps --all
+          docker compose logs --tail 100
+      - run: make down
+        if: always()
+      - name: Check that nothing is left
+        run: |
+          test -z "$(docker ps --all --quiet --filter label=com.docker.compose.project=observability-lab)"
+          test -z "$(docker volume ls --quiet --filter label=com.docker.compose.project=observability-lab)"
