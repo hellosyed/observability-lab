@@ -1,0 +1,115 @@
+name: observability-lab
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 5m, max-file: "2" }
+
+x-demo: &demo
+  <<: *service
+  image: observability-lab-demo
+  environment: &demo-env
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    GOMEMLIMIT: 48MiB
+  mem_limit: 64m
+
+x-demo-service: &demo-service
+  <<: *demo
+  healthcheck:
+    test: [CMD, /demo, health]
+    interval: 2s
+
+services:
+  # The demo app: load -> shop -> stock and payments
+  shop:
+    <<: *demo-service
+    build: app
+    command: [shop]
+    ports: ["127.0.0.1:${SHOP_PORT:-18000}:8080"]
+    depends_on: [stock, payments, otel-collector]
+  stock:
+    <<: *demo-service
+    command: [stock]
+    # Only the shop builds the image, so the others wait for it.
+    pull_policy: never
+  payments:
+    <<: *demo-service
+    command: [payments]
+    pull_policy: never
+  load:
+    <<: *demo
+    command: [load]
+    pull_policy: never
+    environment:
+      <<: *demo-env
+      CHECKOUTS_PER_SECOND: ${CHECKOUTS_PER_SECOND:-5}
+    depends_on:
+      shop: { condition: service_healthy }
+
+  # The pipeline: app -> collector -> Prometheus, Loki and Tempo
+  otel-collector:
+    <<: *service
+    image: observability-lab-otel-collector
+    build: { context: config, target: otel-collector }
+    environment: { GOMEMLIMIT: 160MiB }
+    mem_limit: 200m
+  prometheus:
+    <<: *service
+    image: observability-lab-prometheus
+    build: { context: config, target: prometheus }
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=1d
+      - --web.enable-otlp-receiver
+      - --enable-feature=exemplar-storage # exemplars link metrics to traces
+    environment: { GOMEMLIMIT: 200MiB }
+    mem_limit: 256m
+    healthcheck: &healthcheck
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:9090/-/ready"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+  loki:
+    <<: *service
+    image: observability-lab-loki
+    build: { context: config, target: loki }
+    command: [-config.file=/etc/loki/loki.yaml]
+    environment: { GOMEMLIMIT: 200MiB }
+    mem_limit: 256m
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD, /usr/bin/loki, -health]
+  tempo:
+    <<: *service
+    image: observability-lab-tempo
+    build: { context: config, target: tempo }
+    command: [-target=all, -config.file=/etc/tempo.yaml]
+    environment: { GOMEMLIMIT: 240MiB }
+    mem_limit: 300m
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD, /tempo, -health, "-health.url=http://127.0.0.1:3200/ready"]
+
+  grafana:
+    <<: *service
+    image: observability-lab-grafana
+    build: { context: config, target: grafana }
+    ports: ["127.0.0.1:${GRAFANA_PORT:-13000}:3000"]
+    environment:
+      # Nobody has to log in. The port is open on this machine only.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/shop.json
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GOMEMLIMIT: 320MiB
+    mem_limit: 448m
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:3000/api/health"]

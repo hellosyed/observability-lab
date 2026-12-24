@@ -1,0 +1,45 @@
+# Everything the app sends comes in here, and each signal goes to its own backend.
+receivers:
+  otlp:
+    protocols:
+      http: { endpoint: 0.0.0.0:4318 }
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 150
+    spike_limit_mib: 30
+
+exporters:
+  otlp_http/prometheus:
+    endpoint: http://prometheus:9090/api/v1/otlp
+    sending_queue: &queue
+      batch: { flush_timeout: 1s }
+  otlp_http/loki:
+    endpoint: http://loki:3100/otlp
+    sending_queue: *queue
+  otlp_http/tempo:
+    endpoint: http://tempo:4318
+    sending_queue: *queue
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http/prometheus]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http/loki]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http/tempo]
+  telemetry:
+    metrics:
+      # The collector's own metrics, for the pipeline dashboard
+      readers:
+        - pull:
+            exporter:
+              prometheus: { host: 0.0.0.0, port: 8888, without_type_suffix: false, without_units: false }
