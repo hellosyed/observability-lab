@@ -14,7 +14,7 @@ COPY loki.yaml /etc/loki/loki.yaml
 FROM grafana/tempo:3.1.2@sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731 AS tempo
 COPY tempo.yaml /etc/tempo.yaml
 
-FROM grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2 AS grafana
+FROM grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7 AS grafana
 COPY grafana/datasources.yaml /etc/grafana/provisioning/datasources/lab.yaml
 COPY grafana/dashboards.yaml /etc/grafana/provisioning/dashboards/lab.yaml
 COPY grafana/dashboards/ /etc/grafana/dashboards/
